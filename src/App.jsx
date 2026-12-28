@@ -2,6 +2,7 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
+import {VoiceChat} from './voice.js';
 
 // Guard against malformed GLTF geometries whose morphAttributes field is null.
 // Three.Mesh calls updateMorphTargets() in its constructor, before GLTF scene
@@ -132,7 +133,8 @@ function Arena({onHud,controlsRef,networkRef,remotePlayersRef}){
 export default function App(){
  const [view,setView]=useState('home'),[room,setRoom]=useState(''),[copied,setCopied]=useState(false),[hud,setHud]=useState({score:0,kills:0,ammo:30,reserve:120,health:100,reloading:false});
  const [network,setNetwork]=useState({status:'offline',players:[],message:''});
- const controls=useRef({}),socketRef=useRef(null),remotePlayersRef=useRef([]),playerIdRef=useRef('');
+ const controls=useRef({}),socketRef=useRef(null),remotePlayersRef=useRef([]),playerIdRef=useRef(''),voiceRef=useRef(null);
+ const [voiceOn,setVoiceOn]=useState(false),[voiceError,setVoiceError]=useState('');
  useEffect(()=>{
   if(!room||!['lobby','game'].includes(view))return;
   const endpoint=import.meta.env.VITE_WS_URL;
@@ -142,12 +144,14 @@ export default function App(){
   ws.onopen=()=>{if(active)ws.send(JSON.stringify({type:'join',room,name:'Operative'}));};
   ws.onmessage=event=>{let data;try{data=JSON.parse(event.data)}catch{return}if(!active)return;
    if(data.type==='joined'){playerIdRef.current=data.playerId;const others=(data.players||[]).filter(p=>p.id!==data.playerId);remotePlayersRef.current=others;setNetwork({status:'online',players:data.players||[],message:'Jang serveriga ulandi'});}
-   else if(data.type==='player-joined'){remotePlayersRef.current=[...(remotePlayersRef.current||[]).filter(p=>p.id!==data.player?.id),data.player].filter(p=>p.id!==playerIdRef.current);setNetwork(n=>({...n,players:data.players||[]}));}
-   else if(data.type==='player-left'){remotePlayersRef.current=(remotePlayersRef.current||[]).filter(p=>p.id!==data.playerId);setNetwork(n=>({...n,players:data.players||[]}));}
+   else if(data.type==='player-joined'){remotePlayersRef.current=[...(remotePlayersRef.current||[]).filter(p=>p.id!==data.player?.id),data.player].filter(p=>p.id!==playerIdRef.current);if(data.player?.id&&voiceRef.current)voiceRef.current.connect(data.player.id,String(playerIdRef.current)<String(data.player.id)).catch(()=>{});setNetwork(n=>({...n,players:data.players||[]}));}
+   else if(data.type==='player-left'){remotePlayersRef.current=(remotePlayersRef.current||[]).filter(p=>p.id!==data.playerId);voiceRef.current?.drop(data.playerId);setNetwork(n=>({...n,players:data.players||[]}));}
+   else if(data.type==='voice-signal'){voiceRef.current?.handleSignal(data.from,data.signal).catch(()=>{});}
    else if(data.type==='player-state'){remotePlayersRef.current=(remotePlayersRef.current||[]).map(p=>p.id===data.playerId?{...p,position:data.position,rotation:data.rotation}:p);}
    else if(data.type==='damage'){setHud(h=>({...h,health:data.health}));}
    else if(data.type==='respawn'){setHud(h=>({...h,health:100}));}
    else if(data.type==='elimination'){setHud(h=>({...h,kills:data.kills,score:h.score+100}));}
+   else if(data.type==='shot-result'&&data.hit){setHud(h=>({...h,score:h.score+10}));}
    else if(data.type==='error'){setNetwork(n=>({...n,status:'error',message:data.message||data.code}));}
   };
   ws.onerror=()=>{if(active)setNetwork(n=>({...n,status:'error',message:'Serverga ulanib bo‘lmadi'}));};
@@ -160,13 +164,22 @@ export default function App(){
  const hold=(name,value)=>{controls.current[name]=value;};
  const fire=()=>controls.current.shoot?.();
  const reload=()=>controls.current.reload?.();
+ const toggleVoice=async()=>{
+  if(voiceRef.current){voiceRef.current.stop();voiceRef.current=null;setVoiceOn(false);setVoiceError('');return;}
+  if(socketRef.current?.readyState!==WebSocket.OPEN){setVoiceError('Avval jang serveriga ulaning.');return;}
+  if(!navigator.mediaDevices?.getUserMedia){setVoiceError('Bu qurilmada mikrofon ruxsati mavjud emas.');return;}
+  const voice=new VoiceChat((to,signal)=>{if(socketRef.current?.readyState===WebSocket.OPEN)socketRef.current.send(JSON.stringify({type:'voice-signal',to,signal}));});
+  voiceRef.current=voice;
+  try{await voice.start(remotePlayersRef.current.map(p=>p.id),playerIdRef.current);setVoiceOn(true);setVoiceError('');}
+  catch(error){voice.stop();voiceRef.current=null;setVoiceOn(false);setVoiceError(error?.name==='NotAllowedError'?'Mikrofonga ruxsat berilmadi.':'Mikrofonni ishga tushirib bo‘lmadi.');}
+ };
  const share=()=>{const url='https://t.me/share/url?url='+encodeURIComponent('https://t.me/StrikeArena_uz_bot')+'&text='+encodeURIComponent('STRIKE ARENA jang xonam: '+room+' — qo‘shil!');window.open(url,'_blank');};
  return <main className="app-shell">
   <header><button className="brand" onClick={()=>setView('home')}><span className="brand-mark">✦</span><span>STRIKE <b>ARENA</b><small>TACTICAL COMBAT EXPERIENCE</small></span></button><span className="online"><i/> SYSTEM ONLINE</span></header>
   {view==='home'&&<section className="home-screen"><div className="hero-copy"><div className="eyebrow">OPERATION • FRONTLINE</div><h1>OWN THE<br/><em>GROUND.</em></h1><p>Uchinchi shaxs kamerasi. Taktik maydon. Nishonga ol, harakatlan va jang maydonida mahoratingni sinab ko‘r.</p><div className="actions"><button className="primary" onClick={create}>XONA YARAT <span>↗</span></button><button className="secondary" onClick={()=>setView('join')}>KOD BILAN KIRISH</button></div><div className="feature-row"><span>◈ THIRD PERSON</span><span>◈ 3D ENVIRONMENT</span><span>◈ TARGET PRACTICE</span></div></div><div className="preview-frame"><Arena onHud={setHud} controlsRef={controls}/><div className="preview-tag">STRIKE FACILITY <b>DESERT OUTPOST</b></div></div><div className="home-foot">EARLY ACCESS <span>BUILD 0.6 • REALTIME SERVER CLIENT</span></div></section>}
   {view==='join'&&<section className="panel"><button className="back" onClick={()=>setView('home')}>← ORQAGA</button><div className="eyebrow">JOIN OPERATION</div><h2>JANGGA QO‘SHILISH</h2><p>Do‘sting yuborgan xona kodini kiriting.</p><input value={room} onChange={e=>setRoom(e.target.value.toUpperCase())} placeholder="ROOM CODE" maxLength={8}/><button className="primary wide" onClick={join}>DAVOM ET →</button><small className="muted-note">Hozircha xona kodi lokal prototip uchun. Onlayn matchmaking keyingi server bosqichida ulanadi.</small></section>}
   {view==='lobby'&&<section className="panel lobby"><button className="back" onClick={()=>setView('home')}>← CHIQISH</button><div className="eyebrow">OPERATION READY</div><h2>JANG XONASI</h2><p>Do‘stingga xona kodini yubor. Hozircha mashq maydoni yakka o‘yin rejimida ishlaydi.</p><div className="room-code">{room}</div><div className="lobby-actions"><button className="secondary" onClick={()=>{navigator.clipboard?.writeText(room);setCopied(true);}}>{copied?'KOD NUSXALANDI ✓':'KODNI NUSXALASH'}</button><button className="secondary" onClick={share}>DO‘STNI TAKLIF QIL ↗</button></div><button className="primary wide start-match" onClick={()=>setView('game')}>MASHQNI BOSHLASH <span>▶</span></button><div className="notice"><b>{network.status==="online"?"● SERVERGA ULANDI":network.status==="connecting"?"◌ ULANMOQDA":network.status==="error"?"! ULANISH XATOSI":"○ SERVER SOZLAMASI"}</b><br/>{network.message||"Jang xonasi holati"}<br/>O‘yinchilar: {network.players.length}/10. Server manzili ulanmaguncha mashq rejimi ishlaydi.</div></section>}
-  {view==='game'&&<section className="game-screen"><Arena onHud={setHud} controlsRef={controls} networkRef={socketRef} remotePlayersRef={remotePlayersRef}/><div className="hud-top"><div><small>ELIMINATIONS</small><strong>{hud.kills}</strong></div><div><small>SCORE</small><strong>{hud.score}</strong></div><div><small>MODE</small><strong>RANGE</strong></div></div><div className="hud-bottom"><div className="health-box"><small>VITALS</small><b>{hud.health}%</b><div className="health-track"><i style={{width:hud.health+'%'}}/></div></div><div className="ammo-box"><strong>{hud.reloading?'RELOADING':hud.ammo}</strong><span>/ {hud.reserve}</span><button onClick={reload}>RELOAD</button></div></div><div className="mobile-controls"><div className="dpad"><button onPointerDown={()=>hold('forward',true)} onPointerUp={()=>hold('forward',false)} onPointerLeave={()=>hold('forward',false)}>▲</button><div><button onPointerDown={()=>hold('left',true)} onPointerUp={()=>hold('left',false)} onPointerLeave={()=>hold('left',false)}>◀</button><button onPointerDown={()=>hold('back',true)} onPointerUp={()=>hold('back',false)} onPointerLeave={()=>hold('back',false)}>▼</button><button onPointerDown={()=>hold('right',true)} onPointerUp={()=>hold('right',false)} onPointerLeave={()=>hold('right',false)}>▶</button></div></div><div className="action-controls"><button onPointerDown={fire}>FIRE</button><button onClick={()=>hold('jump',true)}>JUMP</button></div></div><button className="exit-game" onClick={()=>setView('lobby')}>EXIT</button></section>}
+  {view==='game'&&<section className="game-screen"><Arena onHud={setHud} controlsRef={controls} networkRef={socketRef} remotePlayersRef={remotePlayersRef}/><div className="hud-top"><div><small>ELIMINATIONS</small><strong>{hud.kills}</strong></div><div><small>SCORE</small><strong>{hud.score}</strong></div><div><small>MODE</small><strong>RANGE</strong></div></div><div className="hud-bottom"><div className="health-box"><small>VITALS</small><b>{hud.health}%</b><div className="health-track"><i style={{width:hud.health+'%'}}/></div></div><div className="ammo-box"><strong>{hud.reloading?'RELOADING':hud.ammo}</strong><span>/ {hud.reserve}</span><button onClick={reload}>RELOAD</button></div></div><div className="mobile-controls"><div className="dpad"><button onPointerDown={()=>hold('forward',true)} onPointerUp={()=>hold('forward',false)} onPointerLeave={()=>hold('forward',false)}>▲</button><div><button onPointerDown={()=>hold('left',true)} onPointerUp={()=>hold('left',false)} onPointerLeave={()=>hold('left',false)}>◀</button><button onPointerDown={()=>hold('back',true)} onPointerUp={()=>hold('back',false)} onPointerLeave={()=>hold('back',false)}>▼</button><button onPointerDown={()=>hold('right',true)} onPointerUp={()=>hold('right',false)} onPointerLeave={()=>hold('right',false)}>▶</button></div></div><div className="action-controls"><button onPointerDown={fire}>FIRE</button><button onClick={()=>hold('jump',true)}>JUMP</button></div></div><button className="voice-toggle" onClick={toggleVoice}>{voiceOn?'MIC ON':'MIC OFF'}</button>{voiceError&&<div className="voice-error">{voiceError}</div>}<button className="exit-game" onClick={()=>setView('lobby')}>EXIT</button></section>}
   <footer>STRIKE ARENA <span>INDEPENDENT GAME PROTOTYPE</span></footer>
  </main>;
 }
