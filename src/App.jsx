@@ -1,73 +1,223 @@
 import React,{useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 function Arena(){
  const host=useRef(null);
+ const [assetState,setAssetState]=useState('ASSETLAR KUTILMOQDA');
  useEffect(()=>{
   const el=host.current;if(!el)return;
-  const scene=new THREE.Scene();scene.background=new THREE.Color('#9aa9ad');scene.fog=new THREE.FogExp2('#9aa9ad',.012);
-  const camera=new THREE.PerspectiveCamera(62,el.clientWidth/el.clientHeight,.1,180);camera.position.set(0,4.3,7.2);
-  const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));renderer.setSize(el.clientWidth,el.clientHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;el.appendChild(renderer.domElement);
-  scene.add(new THREE.HemisphereLight(0xd9e8ef,0x555044,2.0));
-  const sun=new THREE.DirectionalLight(0xffe2b7,3.1);sun.position.set(-28,42,20);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-48;sun.shadow.camera.right=48;sun.shadow.camera.top=48;sun.shadow.camera.bottom=-48;scene.add(sun);
-  const mat=(color,roughness=.85,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
-  const asphalt=mat('#343b3e'),concrete=mat('#777b78'),sand=mat('#8b806c'),dark=mat('#222a2c'),metal=mat('#46565a',.48,.65),olive=mat('#555b48'),glass= new THREE.MeshStandardMaterial({color:'#263c43',roughness:.22,metalness:.35});
-  function box(x,y,z,w,h,d,material,cast=true){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y,z);m.castShadow=cast;m.receiveShadow=true;scene.add(m);return m;}
-  function ground(x,z,w,d,material,y=-.08){const m=new THREE.Mesh(new THREE.BoxGeometry(w,.16,d),material);m.position.set(x,y,z);m.receiveShadow=true;scene.add(m);return m;}
-  ground(0,0,100,100,sand,-.22);ground(0,0,58,58,asphalt,-.1);
-  // Central road markings and lane separators
-  for(let z=-25;z<27;z+=7)box(0,.0,z,.18,.025,3.2,mat('#c5bda7'),false);
-  // Perimeter retaining walls
-  for(let x=-29;x<=29;x+=5){box(x,1.35,-29,4.8,2.7,.8,concrete);box(x,1.35,29,4.8,2.7,.8,concrete);}
-  for(let z=-24;z<=24;z+=5){box(-29,1.35,z,.8,2.7,4.8,concrete);box(29,1.35,z,.8,2.7,4.8,concrete);}
-  // Main warehouse, loading bay, roof and metal shutters
-  box(-17,2.7,-15,16,5.4,10,mat('#596267'));box(-17,5.55,-15,16.4,.35,10.4,metal);
-  for(let x=-22;x<=-12;x+=5){box(x,2.4,-9.88,3.2,3.8,.12,dark);for(let yy=.8;yy<4.2;yy+=.48)box(x,yy,-9.78,3.0,.055,.08,metal,false);}
-  for(let x=-23;x<=-11;x+=4){box(x,4.1,-9.75,2.1,1.1,.12,glass,false);}
-  // Secondary two-storey concrete building
-  box(17,2.1,-18,13,4.2,12,mat('#777b78'));box(17,4.35,-18,13.5,.3,12.5,mat('#42494a'));
-  for(let floor=0;floor<2;floor++)for(let x=12;x<=22;x+=3.3){box(x,1.35+floor*2.0,-11.92,1.5,1.15,.08,glass,false);box(x,1.92+floor*2.0,-11.82,1.7,.09,.18,metal,false);}
-  // Rooftop parapet and stair tower
-  box(17,4.8,-24,13,.6,.35,concrete);box(23,5.1,-16,2,1.8,2,mat('#555d60'));
-  // shipping containers in team spawn areas
-  function container(x,z,color){const c=mat(color,.62,.35);box(x,1.25,z,8,2.5,2.8,c);for(let i=-3.5;i<=3.5;i+=.55)box(x+i,1.25,z-1.43,.045,2.35,.05,metal,false);box(x,2.55,z,8.1,.12,2.9,dark,false);}
-  container(-17,8,'#536b70');container(17,8,'#786044');container(-7,-20,'#59645a');container(8,21,'#596b70');
-  // central cover blocks, jersey barriers and sandbag bunkers
-  for(const p of [[-8,-5],[8,-5],[-8,5],[8,5]]){box(p[0],.85,p[1],4,1.7,2.2,concrete);box(p[0],1.75,p[1],4.1,.12,2.3,metal);}
-  function barrier(x,z,rot=0){const b=box(x,.55,z,4.2,1.1,.65,mat('#b3a58b'));b.rotation.y=rot;for(let i=-1.5;i<=1.5;i+=1) {const stripe=box(x+i,.57,z-.34,.42,.8,.035,mat('#343a3b'),false);stripe.rotation.y=rot;}}
-  barrier(-2,-13,.15);barrier(3,13,-.12);barrier(-22,1,Math.PI/2);barrier(22,-1,Math.PI/2);
-  // Sandbag stacks
-  for(const [x,z] of [[-12,1],[12,1],[-3,21],[3,-21]])for(let row=0;row<2;row++)for(let i=0;i<4;i++){const b=box(x+(i-1.5)*.72,.35+row*.48,z+(row%2)*.25, .78,.55,.55,mat('#8b8067'));b.rotation.y=(i%2)*.04;}
-  // crates and oil drums
-  for(const [x,z] of [[-4,-7],[4,-7],[-20,16],[20,16],[-3,17],[4,17]]){box(x,.65,z,1.3,1.3,1.3,mat('#65543d'));for(let k=-.4;k<=.4;k+=.4)box(x+k,.66,z-.67,.06,1.25,.04,metal,false);}
-  function barrel(x,z,color){const m=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,1.15,16),mat(color,.55,.35));m.position.set(x,.58,z);m.castShadow=true;scene.add(m);for(const y of [.25,.85]){const ring=new THREE.Mesh(new THREE.TorusGeometry(.425,.035,8,20),metal);ring.rotation.x=Math.PI/2;ring.position.set(x,y,z);scene.add(ring);}}
-  barrel(-11,-12,'#56665e');barrel(11,-12,'#795d43');barrel(-24,-7,'#4e6266');barrel(24,7,'#7c6549');
-  // Light poles with glowing fixtures
-  for(const [x,z] of [[-26,-25],[26,-25],[-26,25],[26,25],[0,-26],[0,26]]){box(x,5.2,z,.16,10.4,.16,dark);box(x,10.5,z,.9,.18,.45,metal);const lamp=new THREE.PointLight(0xffd89a,8,13);lamp.position.set(x,10,z);scene.add(lamp);}
-  // scattered low vegetation outside the combat lanes
-  for(const [x,z] of [[-26,-14],[-26,14],[26,-14],[26,14],[-13,25],[13,-25]]){const shrub=new THREE.Mesh(new THREE.IcosahedronGeometry(.7,1),mat('#4d5948'));shrub.position.set(x,.35,z);shrub.scale.set(1.4,.6,1);shrub.castShadow=true;scene.add(shrub);}
-  // Tactical zone signage
-  const sign=box(0,3.5,-28.45,7,1.1,.18,dark);const accent=box(0,3.5,-28.32,6.6,.06,.04,mat('#42d7b2'),false);
-  // Player character: external GLB tactical operative
-  const player=new THREE.Group();scene.add(player);const loader=new GLTFLoader();
-  loader.load('https://cdn.3dassets.dev/assets/27591/v1/model.glb',(gltf)=>{const soldier=gltf.scene;soldier.scale.setScalar(1);soldier.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});player.add(soldier);},undefined,e=>console.error('Operative model load error',e));
-  let yaw=0;const keys={};const onKey=e=>{keys[e.key.toLowerCase()]=e.type==='keydown';};window.addEventListener('keydown',onKey);window.addEventListener('keyup',onKey);
-  let down=false,lastX=0;const onDown=e=>{down=true;lastX=e.clientX;};const onMove=e=>{if(down){yaw-=(e.clientX-lastX)*.006;lastX=e.clientX;}};const onUp=()=>down=false;
-  renderer.domElement.addEventListener('pointerdown',onDown);window.addEventListener('pointermove',onMove);window.addEventListener('pointerup',onUp);
-  const onResize=()=>{if(!el.clientWidth||!el.clientHeight)return;camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight);};window.addEventListener('resize',onResize);
-  let frame;const tick=()=>{frame=requestAnimationFrame(tick);const v=new THREE.Vector3();if(keys.w||keys.arrowup)v.z-=1;if(keys.s||keys.arrowdown)v.z+=1;if(keys.a||keys.arrowleft)v.x-=1;if(keys.d||keys.arrowright)v.x+=1;if(v.lengthSq()){v.normalize().multiplyScalar(.12).applyAxisAngle(new THREE.Vector3(0,1,0),yaw);player.position.add(v);}player.position.x=THREE.MathUtils.clamp(player.position.x,-25,25);player.position.z=THREE.MathUtils.clamp(player.position.z,-25,25);player.rotation.y=yaw;camera.position.lerp(new THREE.Vector3(player.position.x+Math.sin(yaw)*6.5,player.position.y+3.5,player.position.z+Math.cos(yaw)*6.5),.08);camera.lookAt(player.position.x,1.05,player.position.z);renderer.render(scene,camera);};tick();
-  return()=>{cancelAnimationFrame(frame);window.removeEventListener('keydown',onKey);window.removeEventListener('keyup',onKey);window.removeEventListener('resize',onResize);window.removeEventListener('pointermove',onMove);window.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointerdown',onDown);renderer.dispose();if(renderer.domElement.parentNode)renderer.domElement.parentNode.removeChild(renderer.domElement);};
+  let disposed=false;
+  const scene=new THREE.Scene();
+  scene.background=new THREE.Color('#a8b0ad');
+  scene.fog=new THREE.FogExp2('#a8b0ad',.0065);
+  const camera=new THREE.PerspectiveCamera(65,el.clientWidth/Math.max(el.clientHeight,1),.1,220);
+  camera.position.set(0,4.2,7);
+  const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+  renderer.setSize(el.clientWidth,el.clientHeight);
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace=THREE.SRGBColorSpace;
+  renderer.toneMapping=THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure=1.0;
+  el.appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xdce8ee,0x62594a,1.05));
+  const sun=new THREE.DirectionalLight(0xffe0b5,2.7);
+  sun.position.set(-32,48,24);sun.castShadow=true;
+  sun.shadow.mapSize.set(2048,2048);
+  sun.shadow.camera.left=-55;sun.shadow.camera.right=55;
+  sun.shadow.camera.top=55;sun.shadow.camera.bottom=-55;
+  sun.shadow.bias=-0.00018;scene.add(sun);
+
+  const pmrem=new THREE.PMREMGenerator(renderer);
+  new RGBELoader().load('/hdri/desert_hdri.hdr',hdr=>{
+   if(disposed){hdr.dispose();return;}
+   hdr.mapping=THREE.EquirectangularReflectionMapping;
+   const env=pmrem.fromEquirectangular(hdr);
+   scene.environment=env.texture;
+   scene.background=hdr;
+   hdr.userData.pmrem=env;
+   pmrem.dispose();
+  },undefined,err=>console.warn('HDRI topilmadi: /public/hdri/desert_hdri.hdr',err));
+
+  const textureLoader=new THREE.TextureLoader();
+  const loadTex=(path,repeat=12,color=false)=>{
+   const t=textureLoader.load(path,undefined,undefined,()=>console.warn('Texture topilmadi:',path));
+   t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(repeat,repeat);
+   if(color)t.colorSpace=THREE.SRGBColorSpace;
+   t.anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),8);
+   return t;
+  };
+  const sandMat=new THREE.MeshStandardMaterial({
+   map:loadTex('/textures/sand_color.jpg',18,true),
+   normalMap:loadTex('/textures/sand_normal.jpg',18),
+   roughnessMap:loadTex('/textures/sand_roughness.jpg',18),
+   roughness:1,metalness:0
+  });
+  const ground=new THREE.Mesh(new THREE.PlaneGeometry(110,110,1,1),sandMat);
+  ground.rotation.x=-Math.PI/2;ground.position.y=-.12;ground.receiveShadow=true;scene.add(ground);
+
+  const asphaltMat=new THREE.MeshStandardMaterial({
+   map:loadTex('/textures/ground_color.jpg',10,true),
+   normalMap:loadTex('/textures/ground_normal.jpg',10),
+   roughnessMap:loadTex('/textures/ground_roughness.jpg',10),
+   roughness:.94,metalness:0
+  });
+  const yard=new THREE.Mesh(new THREE.PlaneGeometry(58,58),asphaltMat);
+  yard.rotation.x=-Math.PI/2;yard.position.y=-.095;yard.receiveShadow=true;scene.add(yard);
+
+  const loader=new GLTFLoader();
+  const player=new THREE.Group();scene.add(player);
+  const mixers=[];
+  let activeActions={},currentAction=null,playerReady=false;
+  const findClip=(clips,terms)=>clips.find(c=>terms.some(t=>c.name.toLowerCase().includes(t)));
+  function play(name){
+   const next=activeActions[name]||activeActions.idle;
+   if(!next||next===currentAction)return;
+   next.reset().fadeIn(.22).play();
+   if(currentAction)currentAction.fadeOut(.22);
+   currentAction=next;
+  }
+  loader.load('/models/strike_soldier.glb',gltf=>{
+   if(disposed)return;
+   const model=gltf.scene;
+   model.scale.setScalar(1);
+   model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;if(o.material){o.material.envMapIntensity=1.0;}}});
+   player.add(model);playerReady=true;
+   if(gltf.animations?.length){
+    const mixer=new THREE.AnimationMixer(model);mixers.push(mixer);
+    const idle=findClip(gltf.animations,['idle','stand']);
+    const walk=findClip(gltf.animations,['walk']);
+    const run=findClip(gltf.animations,['run']);
+    const jump=findClip(gltf.animations,['jump']);
+    for(const [key,clip] of Object.entries({idle,walk,run,jump})){
+     if(clip)activeActions[key]=mixer.clipAction(clip);
+    }
+    play('idle');
+   }
+   setAssetState('3D ASSETLAR YUKLANDI');
+  },undefined,err=>{console.error('Soldier GLB load error',err);setAssetState('ASKAR MODELI TOPILMADI — strike_soldier.glb faylini tekshiring');});
+
+  const mapAssets=[
+   {path:'/models/warehouse.glb',position:[-17,0,-15],scale:1,rotation:0},
+   {path:'/models/container_40ft.glb',position:[-17,0,8],scale:1,rotation:Math.PI/2},
+   {path:'/models/container_40ft.glb',position:[17,0,8],scale:1,rotation:Math.PI/2},
+   {path:'/models/container_40ft.glb',position:[-7,0,-20],scale:1,rotation:0},
+   {path:'/models/container_40ft.glb',position:[8,0,21],scale:1,rotation:0}
+  ];
+  let mapLoaded=0;
+  mapAssets.forEach(asset=>loader.load(asset.path,gltf=>{
+   if(disposed)return;
+   const obj=gltf.scene;obj.position.set(...asset.position);obj.scale.setScalar(asset.scale);obj.rotation.y=asset.rotation;
+   obj.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;if(o.material)o.material.envMapIntensity=1.0;}});
+   scene.add(obj);mapLoaded++;
+   if(mapLoaded===mapAssets.length)setAssetState('XARITA MODELLARI YUKLANDI');
+  },undefined,err=>console.warn('Map GLB yuklanmadi:',asset.path,err)));
+
+  // Lightweight dust motes, emitted around the moving player.
+  const particleCount=220;
+  const particlePositions=new Float32Array(particleCount*3);
+  const particleLife=new Float32Array(particleCount);
+  for(let i=0;i<particleCount;i++){particlePositions[i*3]=999;particlePositions[i*3+1]=-10;particlePositions[i*3+2]=999;particleLife[i]=0;}
+  const particleGeo=new THREE.BufferGeometry();
+  particleGeo.setAttribute('position',new THREE.BufferAttribute(particlePositions,3));
+  const dust=new THREE.Points(particleGeo,new THREE.PointsMaterial({color:0xc7b18b,size:.085,transparent:true,opacity:.34,depthWrite:false}));
+  scene.add(dust);
+
+  let yaw=0;const keys={};let down=false,lastX=0;
+  const onKey=e=>{keys[e.key.toLowerCase()]=e.type==='keydown';};
+  const onDown=e=>{down=true;lastX=e.clientX;renderer.domElement.setPointerCapture?.(e.pointerId);};
+  const onMove=e=>{if(down){yaw-=(e.clientX-lastX)*.005;lastX=e.clientX;}};
+  const onUp=()=>down=false;
+  window.addEventListener('keydown',onKey);window.addEventListener('keyup',onKey);
+  renderer.domElement.addEventListener('pointerdown',onDown);
+  window.addEventListener('pointermove',onMove);window.addEventListener('pointerup',onUp);
+  const onResize=()=>{
+   if(!el.clientWidth||!el.clientHeight)return;
+   camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();
+   renderer.setSize(el.clientWidth,el.clientHeight);composer.setSize(el.clientWidth,el.clientHeight);
+  };
+  window.addEventListener('resize',onResize);
+
+  const composer=new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene,camera));
+  const ssao=new SSAOPass(scene,camera,Math.max(1,el.clientWidth),Math.max(1,el.clientHeight));
+  ssao.kernelRadius=12;ssao.minDistance=.002;ssao.maxDistance=.12;composer.addPass(ssao);
+  const bloom=new UnrealBloomPass(new THREE.Vector2(el.clientWidth,el.clientHeight),.22,.35,.88);
+  composer.addPass(bloom);
+  const bokeh=new BokehPass(scene,camera,{focus:18,aperture:.000012,maxblur:.0012});
+  composer.addPass(bokeh);
+  composer.addPass(new OutputPass());
+
+  const clock=new THREE.Clock();
+  let frame=0, dustCursor=0;
+  const forward=new THREE.Vector3(0,0,-1);
+  function emitDust(){
+   for(let n=0;n<3;n++){
+    const i=dustCursor++%particleCount;
+    particlePositions[i*3]=player.position.x+(Math.random()-.5)*.45;
+    particlePositions[i*3+1]=.08+Math.random()*.12;
+    particlePositions[i*3+2]=player.position.z+(Math.random()-.5)*.45;
+    particleLife[i]=1;
+   }
+  }
+  const tick=()=>{
+   frame=requestAnimationFrame(tick);
+   const dt=Math.min(clock.getDelta(),.04);
+   const move=new THREE.Vector3();
+   if(keys.w||keys.arrowup)move.z-=1;if(keys.s||keys.arrowdown)move.z+=1;
+   if(keys.a||keys.arrowleft)move.x-=1;if(keys.d||keys.arrowright)move.x+=1;
+   const moving=move.lengthSq()>0;
+   if(moving){
+    move.normalize().applyAxisAngle(new THREE.Vector3(0,1,0),yaw);
+    player.position.addScaledVector(move,dt*4.2);
+    emitDust();
+   }
+   player.position.x=THREE.MathUtils.clamp(player.position.x,-25,25);
+   player.position.z=THREE.MathUtils.clamp(player.position.z,-25,25);
+   player.rotation.y=yaw;
+   play(moving?'run':'idle');
+   mixers.forEach(m=>m.update(dt));
+   for(let i=0;i<particleCount;i++){
+    if(particleLife[i]>0){particleLife[i]-=dt*1.15;particlePositions[i*3+1]+=.24*dt;particlePositions[i*3]+=(Math.random()-.5)*dt*.25;}
+    else particlePositions[i*3+1]=-10;
+   }
+   particleGeo.attributes.position.needsUpdate=true;
+   const offset=new THREE.Vector3(Math.sin(yaw)*6.2,3.2,Math.cos(yaw)*6.2);
+   const target=player.position.clone().add(offset);
+   camera.position.lerp(target,1-Math.pow(.001,dt));
+   camera.lookAt(player.position.x,1.12,player.position.z);
+   composer.render();
+  };
+  tick();
+  return()=>{
+   disposed=true;cancelAnimationFrame(frame);
+   window.removeEventListener('keydown',onKey);window.removeEventListener('keyup',onKey);
+   window.removeEventListener('resize',onResize);window.removeEventListener('pointermove',onMove);window.removeEventListener('pointerup',onUp);
+   renderer.domElement.removeEventListener('pointerdown',onDown);
+   mixers.forEach(m=>m.stopAllAction());composer.dispose();renderer.dispose();
+   if(renderer.domElement.parentNode)renderer.domElement.parentNode.removeChild(renderer.domElement);
+   scene.traverse(o=>{if(o.geometry)o.geometry.dispose();});
+  };
  },[]);
- return <div className="arena" ref={host}/>;
+ return <div className="arena" ref={host}><div className="asset-status">{assetState}</div><div className="control-hint">W A S D — HARAKAT · SICHQONCHA — KAMERA</div></div>;
 }
 export default function App(){
  const [view,setView]=useState('home');const [room,setRoom]=useState('');const [copied,setCopied]=useState(false);const tg=window.Telegram?.WebApp;
  useEffect(()=>{tg?.ready?.();tg?.expand?.();},[]);
  function create(){const code=Math.random().toString(36).slice(2,8).toUpperCase();setRoom(code);setView('lobby');}
  return <main><header><div className="brand"><span className="mark">✦</span><div>STRIKE <b>ARENA</b><small>TACTICAL COMBAT • EARLY ACCESS</small></div></div><span className="online"><i/> ONLINE</span></header>
- {view==='home'?<section className="hero"><div className="eyebrow">OPERATION: FRONTLINE</div><h1>ENTER THE<br/><em>ARENA.</em></h1><p>Do‘stlaring bilan taktik jangga tayyorlan. Xonani yarat yoki kod orqali qo‘shil.</p><div className="actions"><button onClick={create}>XONA YARAT <span>↗</span></button><button className="secondary" onClick={()=>setView('join')}>KOD BILAN KIRISH</button></div><div className="features"><span>◈ THIRD-PERSON</span><span>◈ 3D COMPOUND</span><span>◈ 1 VS 1</span></div><div className="preview"><Arena/><div className="preview-label">STRIKE FACILITY • DESERT OUTPOST <b>MAP 01</b></div></div></section>
+ {view==='home'?<section className="hero"><div className="eyebrow">OPERATION: FRONTLINE</div><h1>ENTER THE<br/><em>ARENA.</em></h1><p>Do‘stlaring bilan taktik jangga tayyorlan. Xonani yarat yoki kod orqali qo‘shil.</p><div className="actions"><button onClick={create}>XONA YARAT <span>↗</span></button><button className="secondary" onClick={()=>setView('join')}>KOD BILAN KIRISH</button></div><div className="features"><span>◈ THIRD-PERSON</span><span>◈ CINEMATIC 3D</span><span>◈ 1 VS 1</span></div><div className="preview"><Arena/><div className="preview-label">STRIKE FACILITY • DESERT OUTPOST <b>REALISTIC BUILD</b></div></div></section>
  :view==='join'?<section className="panel"><button className="back" onClick={()=>setView('home')}>← ORQAGA</button><h2>JANGGA QO‘SHILISH</h2><p>Do‘sting yuborgan xona kodini kiriting.</p><input value={room} onChange={e=>setRoom(e.target.value.toUpperCase())} placeholder="ROOM CODE" maxLength={8}/><button onClick={()=>room.trim()&&setView('lobby')}>DAVOM ET →</button></section>
  :<section className="panel"><button className="back" onClick={()=>setView('home')}>← CHIQISH</button><div className="eyebrow">ROOM CREATED</div><h2>JANG XONASI</h2><p>Do‘stingga ushbu kodni yubor.</p><div className="roomcode">{room}</div><button onClick={()=>{navigator.clipboard?.writeText(room);setCopied(true);}}>{copied?'NUSXALANDI ✓':'KODNI NUSXALASH'}</button><div className="notice">Hozircha prototip: multiplayer server va haqiqiy ovozli aloqa keyingi bosqichda ulanadi.</div></section>}
- <footer>STRIKE ARENA <span>BUILD 0.3 • DESERT OUTPOST</span></footer></main>;
+ <footer>STRIKE ARENA <span>BUILD 0.4 • CINEMATIC ASSET PIPELINE</span></footer></main>;
 }
