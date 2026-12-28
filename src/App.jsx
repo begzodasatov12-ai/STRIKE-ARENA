@@ -20,6 +20,34 @@ THREE.Mesh.prototype.updateMorphTargets = function safeUpdateMorphTargets() {
   return originalUpdateMorphTargets.call(this);
 };
 
+// Final safety net for Three.js frustum culling. Some imported GLTF mesh
+// variants can reach the renderer with a missing bounding sphere. The engine's
+// culling path copies that sphere and expects a valid .center vector.
+const originalIntersectsObject = THREE.Frustum.prototype.intersectsObject;
+THREE.Frustum.prototype.intersectsObject = function safeIntersectsObject(object) {
+  if (object && object.isMesh) {
+    const geometry = object.geometry;
+    if (geometry && (!geometry.boundingSphere || !geometry.boundingSphere.center)) {
+      const position = geometry.attributes?.position;
+      if (position && position.count > 0) {
+        try {
+          geometry.computeBoundingSphere();
+        } catch (error) {
+          geometry.boundingSphere = null;
+        }
+      }
+      if (!geometry.boundingSphere || !geometry.boundingSphere.center) {
+        geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 0);
+      }
+    }
+    if (object.boundingSphere !== undefined &&
+        (!object.boundingSphere || !object.boundingSphere.center)) {
+      object.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 0);
+    }
+  }
+  return originalIntersectsObject.call(this, object);
+};
+
 function Arena({onHud,controlsRef}){
  const host=useRef(null);
  useEffect(()=>{
