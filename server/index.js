@@ -67,7 +67,8 @@ wss.on('connection', (ws) => {
         name: String(data.name || 'Operative').slice(0, 20),
         team: room.players.size % 2 === 0 ? 'alpha' : 'bravo',
         position: { x: room.players.size % 2 ? 7 : -7, y: 0, z: 8 },
-        rotation: 0
+        rotation: 0,
+        health: 100
       };
       room.players.set(ws, player);
       ws.roomCode = code;
@@ -90,7 +91,43 @@ wss.on('connection', (ws) => {
       player.rotation = rotation;
       broadcast(room, { type: 'player-state', playerId: player.id, position: player.position, rotation }, ws);
     } else if (data.type === 'shot') {
-      broadcast(room, { type: 'player-shot', playerId: player.id, origin: data.origin, direction: data.direction }, ws);
+      const o = data.origin || {}, d = data.direction || {};
+      const origin = [Number(o.x), Number(o.y), Number(o.z)];
+      const direction = [Number(d.x), Number(d.y), Number(d.z)];
+      if (![...origin, ...direction].every(Number.isFinite)) return;
+      const length = Math.hypot(...direction);
+      if (length < 0.9 || length > 1.1) return;
+      const shooterDistance = Math.hypot(origin[0] - player.position.x, origin[1] - (player.position.y + 1.3), origin[2] - player.position.z);
+      if (shooterDistance > 10) return;
+      const dir = direction.map(v => v / length);
+      let victim = null, best = 85;
+      for (const [peer, target] of room.players) {
+        if (peer === ws || target.health <= 0) continue;
+        const center = [target.position.x, target.position.y + 1.05, target.position.z];
+        const to = center.map((v, i) => v - origin[i]);
+        const along = to.reduce((sum, v, i) => sum + v * dir[i], 0);
+        if (along <= 0 || along > 85) continue;
+        const closest = to.map((v, i) => v - dir[i] * along);
+        if (Math.hypot(...closest) <= 0.9 && along < best) { best = along; victim = [peer, target]; }
+      }
+      broadcast(room, { type: 'player-shot', playerId: player.id, origin, direction: dir }, ws);
+      if (victim) {
+        const [victimSocket, target] = victim;
+        target.health = Math.max(0, target.health - 34);
+        send(ws, { type: 'shot-result', hit: true, targetId: target.id, health: target.health, killed: target.health === 0 });
+        send(victimSocket, { type: 'damage', health: target.health, attacker: player.id });
+        if (target.health === 0) {
+          player.kills = (player.kills || 0) + 1;
+          send(ws, { type: 'elimination', targetId: target.id, kills: player.kills });
+          setTimeout(() => {
+            if (!room.players.has(victimSocket)) return;
+            target.health = 100;
+            target.position = { x: target.team === 'alpha' ? -7 : 7, y: 0, z: 8 };
+            send(victimSocket, { type: 'respawn', position: target.position, health: 100 });
+            broadcast(room, { type: 'player-state', playerId: target.id, position: target.position, rotation: 0 }, victimSocket);
+          }, 3500);
+        }
+      } else send(ws, { type: 'shot-result', hit: false });
     } else if (data.type === 'voice-signal') {
       const target = [...room.players.entries()].find(([, p]) => p.id === data.to);
       if (target) send(target[0], { type: 'voice-signal', from: player.id, signal: data.signal });
