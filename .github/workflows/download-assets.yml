@@ -1,0 +1,68 @@
+name: Download free 3D game assets
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/download-assets.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download GLB models and PBR assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p public/models public/hdri public/textures
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+
+          curl -fL --retry 3 "https://vinish-models.pages.dev/soldiers/infantry-soldier.glb" -o public/models/strike_soldier.glb
+          curl -fL --retry 3 "https://tevy.dev/models/warehouse/v2/lod0.glb" -o public/models/warehouse.glb
+          curl -fL --retry 3 "https://tevy.dev/models/shipping-container-40ft/v1/lod0.glb" -o public/models/container_40ft.glb
+
+          curl -fL --retry 3 "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/goegap_4k.hdr" -o public/hdri/desert_hdri.hdr
+
+          curl -fL --retry 3 "https://ambientcg.com/get?file=Ground096A_2K-JPG.zip" -o "$tmp/ground.zip"
+          unzip -q "$tmp/ground.zip" -d "$tmp/ground"
+
+          color="$(find "$tmp/ground" -type f -iname '*Color.jpg' | head -n 1)"
+          normal="$(find "$tmp/ground" -type f -iname '*NormalGL.jpg' | head -n 1)"
+          rough="$(find "$tmp/ground" -type f -iname '*Roughness.jpg' | head -n 1)"
+          test -n "$color" && test -n "$normal" && test -n "$rough"
+
+          cp "$color" public/textures/ground_color.jpg
+          cp "$normal" public/textures/ground_normal.jpg
+          cp "$rough" public/textures/ground_roughness.jpg
+          cp "$color" public/textures/sand_color.jpg
+          cp "$normal" public/textures/sand_normal.jpg
+          cp "$rough" public/textures/sand_roughness.jpg
+
+          echo "Downloaded assets:"
+          du -h public/models/* public/hdri/* public/textures/*
+
+          test "$(stat -c%s public/models/strike_soldier.glb)" -gt 100000
+          test "$(stat -c%s public/models/warehouse.glb)" -gt 100000
+          test "$(stat -c%s public/models/container_40ft.glb)" -gt 100000
+          test "$(stat -c%s public/hdri/desert_hdri.hdr)" -gt 100000
+          git status --short
+
+      - name: Commit assets to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/models public/hdri public/textures
+          if git diff --cached --quiet; then
+            echo "No asset changes."
+            exit 0
+          fi
+          git commit -m "Add free realistic GLB, HDRI and PBR game assets"
+          git push
