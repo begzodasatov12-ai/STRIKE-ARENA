@@ -68,7 +68,9 @@ wss.on('connection', (ws) => {
         team: room.players.size % 2 === 0 ? 'alpha' : 'bravo',
         position: { x: room.players.size % 2 ? 7 : -7, y: 0, z: 8 },
         rotation: 0,
-        health: 100
+        health: 100,
+        lastStateAt: Date.now(),
+        lastShotAt: 0
       };
       room.players.set(ws, player);
       ws.roomCode = code;
@@ -87,10 +89,24 @@ wss.on('connection', (ws) => {
       const p = data.position || {};
       const x = Number(p.x), y = Number(p.y), z = Number(p.z), rotation = Number(data.rotation);
       if (![x, y, z, rotation].every(Number.isFinite)) return;
-      player.position = { x: Math.max(-28, Math.min(28, x)), y: Math.max(0, Math.min(5, y)), z: Math.max(-28, Math.min(28, z)) };
+      const now = Date.now();
+      const elapsed = Math.max(0.016, Math.min(0.25, (now - player.lastStateAt) / 1000));
+      const maxStep = 8.5 * elapsed + 0.45;
+      const dx = x - player.position.x, dz = z - player.position.z;
+      const horizontal = Math.hypot(dx, dz);
+      const scale = horizontal > maxStep ? maxStep / horizontal : 1;
+      player.position = {
+        x: Math.max(-28, Math.min(28, player.position.x + dx * scale)),
+        y: Math.max(0, Math.min(5, y)),
+        z: Math.max(-28, Math.min(28, player.position.z + dz * scale))
+      };
       player.rotation = rotation;
+      player.lastStateAt = now;
       broadcast(room, { type: 'player-state', playerId: player.id, position: player.position, rotation }, ws);
     } else if (data.type === 'shot') {
+      const now = Date.now();
+      if (now - player.lastShotAt < 115) return;
+      player.lastShotAt = now;
       const o = data.origin || {}, d = data.direction || {};
       const origin = [Number(o.x), Number(o.y), Number(o.z)];
       const direction = [Number(d.x), Number(d.y), Number(d.z)];
