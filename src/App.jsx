@@ -3,6 +3,23 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
 
+// Guard against malformed GLTF geometries whose morphAttributes field is null.
+// Three.Mesh calls updateMorphTargets() in its constructor, before GLTF scene
+// traversal can repair the geometry, so normalize it at the prototype boundary.
+const originalUpdateMorphTargets = THREE.Mesh.prototype.updateMorphTargets;
+THREE.Mesh.prototype.updateMorphTargets = function safeUpdateMorphTargets() {
+  const geometry = this.geometry;
+  if (!geometry || typeof geometry !== 'object') {
+    this.morphTargetInfluences = undefined;
+    this.morphTargetDictionary = undefined;
+    return;
+  }
+  if (!geometry.morphAttributes || typeof geometry.morphAttributes !== 'object') {
+    geometry.morphAttributes = {};
+  }
+  return originalUpdateMorphTargets.call(this);
+};
+
 function Arena({onHud,controlsRef}){
  const host=useRef(null);
  useEffect(()=>{
