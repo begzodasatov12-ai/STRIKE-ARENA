@@ -60,7 +60,7 @@ BotFather'da `@StrikeArena_uz_bot` uchun Mini App URL sifatida Vercel domenini k
 
 - Haqiqiy online lobby va pozitsiya/otish sinxronlash uchun Render realtime serveri hamda Vercel'dagi `VITE_WS_URL` majburiy.
 - Server hozir xonaga kirish, harakat va sodda server-side hit tekshiruvini bajaradi. Bu hali professional anti-cheat, to‘liq fizik dvijok, matchmaking reytingi yoki 5v5 turnir serveri emas.
-- Ovozli chat WebRTC signal almashinuvi uchun server yo‘li tayyor, lekin foydalanuvchi mikrofoni, peer connection va TURN konfiguratsiyasi hali ulanmagan.
+- WebRTC mikrofon chat tugmasi va peer-to-peer audio signal almashinuvi mavjud. STUN ishlatiladi; ayrim mobil/operator tarmoqlarida barqaror aloqa uchun alohida TURN xizmati kerak bo‘lishi mumkin. Brauzer mikrofonga ruxsat so‘raydi.
 - Hozirgi sahna target-practice va kichik xonali jang prototipi; katta xaritalar, bot AI, qurol tanlash, animatsiyali arsenal va to‘liq audio keyingi ishlar.
 - WebSocket serveri Vercel frontendidan alohida deploy qilinadi. Faqat Vercel deploy qilingani multiplayer server ham ishga tushdi degani emas.
 - Bot tokeni, API kalitlari yoki maxfiy ma'lumotlarni frontend kodiga yozmang.
