@@ -132,10 +132,29 @@ function Arena(){
   particleGeo.setAttribute('position',new THREE.BufferAttribute(particlePositions,3));
   const dust=new THREE.Points(particleGeo,new THREE.PointsMaterial({color:0xc7b18b,size:.085,transparent:true,opacity:.34,depthWrite:false}));
   scene.add(dust);
+  const sparkCount=90;
+  const sparkPositions=new Float32Array(sparkCount*3);
+  const sparkVelocity=Array.from({length:sparkCount},()=>new THREE.Vector3());
+  const sparkLife=new Float32Array(sparkCount);
+  for(let i=0;i<sparkCount;i++){sparkPositions[i*3+1]=-10;sparkLife[i]=0;}
+  const sparkGeo=new THREE.BufferGeometry();
+  sparkGeo.setAttribute('position',new THREE.BufferAttribute(sparkPositions,3));
+  const sparks=new THREE.Points(sparkGeo,new THREE.PointsMaterial({color:0xffbd72,size:.105,transparent:true,opacity:.9,blending:THREE.AdditiveBlending,depthWrite:false}));
+  scene.add(sparks);
+  function emitSparks(){
+   for(let n=0;n<10;n++){
+    const i=Array.from(sparkLife).findIndex(v=>v<=0);if(i<0)break;
+    sparkPositions[i*3]=player.position.x+Math.sin(yaw)*.8;
+    sparkPositions[i*3+1]=1.0+Math.random()*.45;
+    sparkPositions[i*3+2]=player.position.z+Math.cos(yaw)*.8;
+    sparkVelocity[i].set((Math.random()-.5)*3,Math.random()*2+1,(Math.random()-.5)*3);
+    sparkLife[i]=.28+Math.random()*.25;
+   }
+  }
 
   let yaw=0;const keys={};let down=false,lastX=0;
   const onKey=e=>{keys[e.key.toLowerCase()]=e.type==='keydown';};
-  const onDown=e=>{down=true;lastX=e.clientX;renderer.domElement.setPointerCapture?.(e.pointerId);};
+  const onDown=e=>{down=true;lastX=e.clientX;renderer.domElement.setPointerCapture?.(e.pointerId);emitSparks();};
   const onMove=e=>{if(down){yaw-=(e.clientX-lastX)*.005;lastX=e.clientX;}};
   const onUp=()=>down=false;
   window.addEventListener('keydown',onKey);window.addEventListener('keyup',onKey);
@@ -193,6 +212,11 @@ function Arena(){
     else particlePositions[i*3+1]=-10;
    }
    particleGeo.attributes.position.needsUpdate=true;
+   for(let i=0;i<sparkCount;i++){
+    if(sparkLife[i]>0){sparkLife[i]-=dt;sparkPositions[i*3]+=sparkVelocity[i].x*dt;sparkPositions[i*3+1]+=sparkVelocity[i].y*dt;sparkPositions[i*3+2]+=sparkVelocity[i].z*dt;sparkVelocity[i].y-=5*dt;}
+    else sparkPositions[i*3+1]=-10;
+   }
+   sparkGeo.attributes.position.needsUpdate=true;
    const offset=new THREE.Vector3(Math.sin(yaw)*6.2,3.2,Math.cos(yaw)*6.2);
    const target=player.position.clone().add(offset);
    camera.position.lerp(target,1-Math.pow(.001,dt));
