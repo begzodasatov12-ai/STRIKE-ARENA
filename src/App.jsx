@@ -177,15 +177,16 @@ function Arena(){
    if(keys.w||keys.arrowup)move.z-=1;if(keys.s||keys.arrowdown)move.z+=1;
    if(keys.a||keys.arrowleft)move.x-=1;if(keys.d||keys.arrowright)move.x+=1;
    const moving=move.lengthSq()>0;
+   const sprint=moving&&(keys.shift||keys['shift']);
    if(moving){
     move.normalize().applyAxisAngle(new THREE.Vector3(0,1,0),yaw);
-    player.position.addScaledVector(move,dt*4.2);
+    player.position.addScaledVector(move,dt*(sprint?6.0:3.4));
     emitDust();
    }
    player.position.x=THREE.MathUtils.clamp(player.position.x,-25,25);
    player.position.z=THREE.MathUtils.clamp(player.position.z,-25,25);
    player.rotation.y=yaw;
-   play(moving?'run':'idle');
+   play(moving?(sprint?'run':'walk'):'idle');
    mixers.forEach(m=>m.update(dt));
    for(let i=0;i<particleCount;i++){
     if(particleLife[i]>0){particleLife[i]-=dt*1.15;particlePositions[i*3+1]+=.24*dt;particlePositions[i*3]+=(Math.random()-.5)*dt*.25;}
