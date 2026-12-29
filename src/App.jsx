@@ -2,6 +2,7 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
+import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
 import {VoiceChat} from './voice.js';
 
 // Guard against malformed GLTF geometries whose morphAttributes field is null.
@@ -105,15 +106,30 @@ function Arena({onHud,controlsRef,networkRef,remotePlayersRef}){
     }
    });
   }
-  const player=new THREE.Group();scene.add(player);let mixer=null,actions={},active=null,soldierTemplate=null;const remoteAvatars=new Map();let lastNetworkSend=0;
+  const player=new THREE.Group();scene.add(player);let mixer=null,actions={},active=null,soldierTemplate=null;const remoteAvatars=new Map();let lastNetworkSend=0;const enemies=[];
   const play=name=>{const next=actions[name]||actions.idle;if(!next||next===active)return;next.reset().fadeIn(.18).play();if(active)active.fadeOut(.18);active=next;};
-  loader.load('/models/mint-animated-special-forces-soldier.glb',g=>{if(dead)return;const model=g.scene;soldierTemplate=model;normalizeRenderGeometry(model);model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;if(o.material)o.material.envMapIntensity=1;}});player.add(model);if(g.animations?.length){mixer=new THREE.AnimationMixer(model);for(const clip of g.animations){const n=clip.name.toLowerCase();const key=n.includes('idle')?'idle':n.includes('sprint')?'sprint':n.includes('jog')?'jog':n.includes('walk')?'walk':n.includes('jump')?'jump':n.includes('roll')?'roll':n.includes('death')?'death':null;if(key&&!actions[key])actions[key]=mixer.clipAction(clip);}play('idle');}},undefined,()=>{const body=new THREE.Mesh(new THREE.CylinderGeometry(.36,.36,1.65,12),mat('#26353b'));body.position.y=.95;body.castShadow=true;player.add(body);const helmet=new THREE.Mesh(new THREE.SphereGeometry(.27,12,10),mat('#172329'));helmet.position.y=1.72;helmet.castShadow=true;player.add(helmet);});
+  loader.load('/models/mint-animated-special-forces-soldier.glb',g=>{if(dead)return;const model=g.scene;soldierTemplate=model;normalizeRenderGeometry(model);model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;if(o.material)o.material.envMapIntensity=1;}});player.add(model);if(g.animations?.length){mixer=new THREE.AnimationMixer(model);for(const clip of g.animations){const n=clip.name.toLowerCase();const key=n.includes('idle')?'idle':n.includes('sprint')?'sprint':n.includes('jog')?'jog':n.includes('walk')?'walk':n.includes('jump')?'jump':n.includes('roll')?'roll':n.includes('death')?'death':null;if(key&&!actions[key])actions[key]=mixer.clipAction(clip);}play('idle');}spawnEnemies();enemies.forEach(enemy=>setEnemyAnimations(enemy,g.animations));},undefined,()=>{const body=new THREE.Mesh(new THREE.CylinderGeometry(.36,.36,1.65,12),mat('#26353b'));body.position.y=.95;body.castShadow=true;player.add(body);const helmet=new THREE.Mesh(new THREE.SphereGeometry(.27,12,10),mat('#172329'));helmet.position.y=1.72;helmet.castShadow=true;player.add(helmet);});
   const map=[['/models/warehouse.glb',[-17,0,-15],0],['/models/container_40ft.glb',[-17,0,8],Math.PI/2],['/models/container_40ft.glb',[17,0,8],Math.PI/2],['/models/container_40ft.glb',[-7,0,-20],0],['/models/container_40ft.glb',[8,0,21],0]];
   map.forEach(([url,pos,rot])=>loader.load(url,g=>{if(dead)return;const o=g.scene;normalizeRenderGeometry(o);o.position.set(...pos);o.rotation.y=rot;o.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;if(n.material)n.material.envMapIntensity=1;}});scene.add(o);},undefined,()=>{}));
-  // Practice targets are simple range dummies with hit points and respawn.
+  // Hostile AI soldiers use the same rigged, animated GLB as the player.
   const targets=[];
-  function makeTarget(x,z){const root=new THREE.Group();root.position.set(x,0,z);const torso=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,1.2,10),mat('#7b3f31'));torso.position.y=1.25;torso.castShadow=true;root.add(torso);const head=new THREE.Mesh(new THREE.SphereGeometry(.23,12,10),mat('#c49b75'));head.position.y=1.95;root.add(head);const plate=new THREE.Mesh(new THREE.BoxGeometry(.55,.55,.1),mat('#26363a',.4,.25));plate.position.set(0,1.28,.29);root.add(plate);const legs=mat('#343b3a');for(const sx of [-.16,.16]){const leg=new THREE.Mesh(new THREE.CylinderGeometry(.105,.13,.72,8),legs);leg.position.set(sx,.43,0);root.add(leg);}scene.add(root);const item={root,hp:100,alive:true,respawn:0,parts:[]};root.traverse(o=>{if(o.isMesh)item.parts.push(o);});targets.push(item);}
-  [[-10,-9],[0,-13],[11,-10],[-21,3],[20,17],[0,24]].forEach(p=>makeTarget(...p));
+  function spawnEnemies(){
+   if(!soldierTemplate||enemies.length)return;
+   const positions=[[-10,-9],[0,-13],[11,-10],[-21,3],[20,17],[0,24]];
+   positions.forEach(([x,z],index)=>{
+    const root=cloneSkeleton(soldierTemplate);normalizeRenderGeometry(root);root.position.set(x,0,z);root.rotation.y=Math.PI;
+    root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+    scene.add(root);
+    const enemy={root,mixer:new THREE.AnimationMixer(root),actions:{},active:null,hp:100,alive:true,respawn:0,nextShot:performance.now()+1800+index*550,parts:[],speed:1.15+index%3*.18};
+    root.traverse(o=>{if(o.isMesh)enemy.parts.push(o);});
+    enemy.play=(name)=>{const a=enemy.actions[name]||enemy.actions.idle;if(a&&a!==enemy.active){a.reset().fadeIn(.2).play();enemy.active?.fadeOut(.2);enemy.active=a;}};
+    targets.push(enemy);enemies.push(enemy);
+   });
+  }
+  function setEnemyAnimations(enemy,clips){
+   for(const clip of clips||[]){const n=clip.name.toLowerCase();const key=n.includes('idle')?'idle':n.includes('sprint')?'sprint':n.includes('jog')?'jog':n.includes('walk')?'walk':n.includes('death')?'death':null;if(key&&!enemy.actions[key])enemy.actions[key]=enemy.mixer.clipAction(clip);}
+   enemy.play('idle');
+  }
   const ray=new THREE.Raycaster();const center=new THREE.Vector2(0,0);
   function shoot(){if(reloading||ammo<=0){if(ammo<=0)reload();return;}ammo--;ray.setFromCamera(center,camera);if(networkRef?.current?.readyState===1)networkRef.current.send(JSON.stringify({type:'shot',origin:{x:camera.position.x,y:camera.position.y,z:camera.position.z},direction:{x:ray.ray.direction.x,y:ray.ray.direction.y,z:ray.ray.direction.z}}));const live=targets.filter(t=>t.alive);const hits=ray.intersectObjects(live.flatMap(t=>t.parts),false);const end=hits.length?hits[0].point:ray.ray.origin.clone().addScaledVector(ray.ray.direction,65);const traceGeo=new THREE.BufferGeometry().setFromPoints([camera.position.clone(),end]);const trace=new THREE.Line(traceGeo,new THREE.LineBasicMaterial({color:0xffd18b,transparent:true,opacity:.8}));scene.add(trace);setTimeout(()=>{scene.remove(trace);traceGeo.dispose();trace.material.dispose();},75);if(hits.length){const target=live.find(t=>t.parts.includes(hits[0].object));if(target){target.hp-=50;score+=10;if(target.hp<=0){target.alive=false;target.root.visible=false;target.respawn=performance.now()+2600;kills++;score+=40;}}}if(onHudRef)onHudRef({score,kills,ammo,reserve,health});}
   let onHudRef=onHud;
@@ -140,7 +156,7 @@ function Arena({onHud,controlsRef,networkRef,remotePlayersRef}){
    if((jumpQueued||state.jump)&&onGround){vy=5.5;onGround=false;jumpQueued=false;state.jump=false;play('jump');}player.position.y+=vy*dt;vy-=14*dt;if(player.position.y<=0){player.position.y=0;vy=0;onGround=true;}
    if(mixer){if(onGround)play(moving?(sprint?(actions.sprint?'sprint':'jog'):(actions.jog?'jog':'walk')):'idle');mixer.update(dt);}
    if(reloading&&now>=reloadUntil){const need=30-ammo,take=Math.min(need,reserve);ammo+=take;reserve-=take;reloading=false;}
-   targets.forEach(t=>{if(!t.alive&&now>=t.respawn){t.alive=true;t.hp=100;t.root.visible=true;}});
+   targets.forEach(t=>{if(!t.alive){if(now>=t.respawn){t.alive=true;t.hp=100;t.root.visible=true;t.root.position.set((Math.random()-.5)*34,0,(Math.random()-.5)*34);t.nextShot=now+1800;}return;}const dx=player.position.x-t.root.position.x,dz=player.position.z-t.root.position.z,dist=Math.hypot(dx,dz);t.root.rotation.y=Math.atan2(dx,dz);if(dist>7){t.root.position.x+=dx/dist*t.speed*dt;t.root.position.z+=dz/dist*t.speed*dt;t.play('jog');}else{t.play('idle');if(now>t.nextShot){health=Math.max(0,health-8);t.nextShot=now+1900+Math.random()*1100;onHudRef?.({score,kills,ammo,reserve,health,reloading});if(health<=0){health=100;player.position.set(0,0,8);}}}t.mixer.update(dt);});
    if(networkRef?.current?.readyState===1&&now-lastNetworkSend>50){networkRef.current.send(JSON.stringify({type:'state',position:{x:player.position.x,y:player.position.y,z:player.position.z},rotation:yaw}));lastNetworkSend=now;}
    const remoteList=remotePlayersRef?.current||[];const seen=new Set();for(const remote of remoteList){if(!remote?.id)continue;seen.add(remote.id);let avatar=remoteAvatars.get(remote.id);if(!avatar&&soldierTemplate){avatar=soldierTemplate.clone(true);avatar.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});scene.add(avatar);remoteAvatars.set(remote.id,avatar);}if(avatar){const p=remote.position||{};avatar.position.set(Number(p.x)||0,Number(p.y)||0,Number(p.z)||0);avatar.rotation.y=Number(remote.rotation)||0;}}for(const [id,avatar] of remoteAvatars){if(!seen.has(id)){scene.remove(avatar);remoteAvatars.delete(id);}}
    const dist=6.1;camOffset.set(Math.sin(yaw)*dist,2.7+pitch*2,Math.cos(yaw)*dist);const desired=player.position.clone().add(camOffset);camera.position.lerp(desired,1-Math.pow(.001,dt));camera.lookAt(player.position.x,player.position.y+1.35,player.position.z);
