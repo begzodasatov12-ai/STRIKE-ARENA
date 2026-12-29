@@ -54,19 +54,32 @@ function Arena({onHud,controlsRef,networkRef,remotePlayersRef}){
  useEffect(()=>{
   const el=host.current;if(!el)return;
   let dead=false,raf=0,lastHud=0,score=0,kills=0,ammo=30,reserve=120,health=100,reloading=false,reloadUntil=0;
-  const scene=new THREE.Scene();scene.background=new THREE.Color('#9b9d98');scene.fog=new THREE.FogExp2('#a5a49a',.0048);
-  const camera=new THREE.PerspectiveCamera(68,el.clientWidth/Math.max(1,el.clientHeight),.1,260);
+  const scene=new THREE.Scene();scene.background=new THREE.Color('#aeb9bd');scene.fog=new THREE.FogExp2('#b5b6ae',.0032);
+  const camera=new THREE.PerspectiveCamera(64,el.clientWidth/Math.max(1,el.clientHeight),.1,320);
   const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));renderer.setSize(el.clientWidth,el.clientHeight);
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));renderer.setSize(el.clientWidth,el.clientHeight);
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.18;
+  renderer.useLegacyLights=false;
   el.appendChild(renderer.domElement);
-  scene.add(new THREE.HemisphereLight(0xdce9ed,0x665640,1.2));
-  const sun=new THREE.DirectionalLight(0xffdfb2,2.6);sun.position.set(-30,48,25);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-55;sun.shadow.camera.right=55;sun.shadow.camera.top=55;sun.shadow.camera.bottom=-55;sun.shadow.bias=-.0002;scene.add(sun);
+  scene.add(new THREE.HemisphereLight(0xdce8ed,0x514638,1.05));
+  const fill=new THREE.DirectionalLight(0xd7e4ee,.55);fill.position.set(24,18,-20);scene.add(fill);
+  const sun=new THREE.DirectionalLight(0xffe2bd,3.15);sun.position.set(-34,58,31);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-62;sun.shadow.camera.right=62;sun.shadow.camera.top=62;sun.shadow.camera.bottom=-62;sun.shadow.bias=-.00018;sun.shadow.normalBias=.025;scene.add(sun);
   let envTarget=null;
   new RGBELoader().load('/hdri/desert_hdri.hdr',hdr=>{if(dead){hdr.dispose();return;}hdr.mapping=THREE.EquirectangularReflectionMapping;envTarget=new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr);scene.environment=envTarget.texture;scene.background=hdr;},undefined,()=>{});
   const tex=(url,repeat=12,srgb=false)=>{const t=new THREE.TextureLoader().load(url,undefined,undefined,()=>{});t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(repeat,repeat);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t;};
-  const groundMat=new THREE.MeshStandardMaterial({map:tex('/textures/sand_color.jpg',20,true),normalMap:tex('/textures/sand_normal.jpg',20),roughnessMap:tex('/textures/sand_roughness.jpg',20),roughness:1});
-  const ground=new THREE.Mesh(new THREE.PlaneGeometry(120,120),groundMat);ground.rotation.x=-Math.PI/2;ground.position.y=-.08;ground.receiveShadow=true;scene.add(ground);
+  const groundMat=new THREE.MeshStandardMaterial({map:tex('/textures/sand_color.jpg',24,true),normalMap:tex('/textures/sand_normal.jpg',24),roughnessMap:tex('/textures/sand_roughness.jpg',24),roughness:1});
+  // Broad sculpted terrain: flat playable centre, gently rising uneven perimeter.
+  const terrainGeometry=new THREE.PlaneGeometry(160,160,128,128);
+  const terrainPos=terrainGeometry.attributes.position;
+  for(let i=0;i<terrainPos.count;i++){
+   const x=terrainPos.getX(i),z=terrainPos.getY(i);
+   const edge=Math.max(Math.abs(x),Math.abs(z))/80;
+   const fade=THREE.MathUtils.smoothstep(edge,.28,1);
+   const ridge=(Math.sin(x*.105+Math.cos(z*.07))*1.8+Math.cos(z*.13-x*.035)*1.25+Math.sin((x+z)*.22)*.38)*fade;
+   terrainPos.setZ(i,-.08+ridge+fade*fade*2.2);
+  }
+  terrainPos.needsUpdate=true;terrainGeometry.computeVertexNormals();terrainGeometry.computeBoundingSphere();
+  const ground=new THREE.Mesh(terrainGeometry,groundMat);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
   const asphalt=new THREE.Mesh(new THREE.MeshStandardMaterial({map:tex('/textures/ground_color.jpg',10,true),normalMap:tex('/textures/ground_normal.jpg',10),roughnessMap:tex('/textures/ground_roughness.jpg',10),roughness:.95}),new THREE.PlaneGeometry(58,58));asphalt.rotation.x=-Math.PI/2;asphalt.position.y=-.055;asphalt.receiveShadow=true;scene.add(asphalt);
   const mat=(color,roughness=.8,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
   const concrete=mat('#777b78'),dark=mat('#30383a'),yellow=mat('#c49a4d'),olive=mat('#555c4b');
@@ -110,8 +123,17 @@ function Arena({onHud,controlsRef,networkRef,remotePlayersRef}){
   const keys={};const keyDown=e=>{keys[e.key.toLowerCase()]=true;if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase()))e.preventDefault();if(e.key.toLowerCase()==='r')reload();if(e.key===' '&&onGround)jumpQueued=true;};const keyUp=e=>{keys[e.key.toLowerCase()]=false;};
   const down=e=>{if(e.button===2)return;if(e.pointerType==='mouse'&&e.button===0)shoot();drag=true;lastX=e.clientX;lastY=e.clientY;};const move=e=>{if(drag){yaw-=(e.clientX-lastX)*.004;pitch=THREE.MathUtils.clamp(pitch-(e.clientY-lastY)*.003,-.55,.35);lastX=e.clientX;lastY=e.clientY;}};const up=()=>drag=false;
   const context=e=>e.preventDefault();renderer.domElement.addEventListener('pointerdown',down);window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);renderer.domElement.addEventListener('contextmenu',context);window.addEventListener('keydown',keyDown);window.addEventListener('keyup',keyUp);
+  // Fine airborne dust catches the sun and gives the range real depth.
+  const dustCount=window.matchMedia('(max-width: 700px)').matches?110:260;
+  const dustPositions=new Float32Array(dustCount*3);
+  for(let i=0;i<dustCount;i++){dustPositions[i*3]=(Math.random()-.5)*58;dustPositions[i*3+1]=.35+Math.random()*5.5;dustPositions[i*3+2]=(Math.random()-.5)*58;}
+  const dustGeometry=new THREE.BufferGeometry();dustGeometry.setAttribute('position',new THREE.BufferAttribute(dustPositions,3));
+  const dust=new THREE.Points(dustGeometry,new THREE.PointsMaterial({color:0xe5d5b5,size:.055,transparent:true,opacity:.24,depthWrite:false,sizeAttenuation:true}));scene.add(dust);
   const clock=new THREE.Clock();const forward=new THREE.Vector3();const camOffset=new THREE.Vector3();let hudAt=0;
   function tick(){raf=requestAnimationFrame(tick);const dt=Math.min(clock.getDelta(),.04),now=performance.now();
+   const dustAttr=dustGeometry.attributes.position;
+   for(let i=0;i<dustCount;i++){const y=dustAttr.getY(i)+dt*.12;dustAttr.setY(i,y>6?.35:y);}
+   dustAttr.needsUpdate=true;dust.rotation.y+=dt*.008;
    const moveVec=new THREE.Vector3();if(keys.w||keys.arrowup||state.forward)moveVec.z-=1;if(keys.s||keys.arrowdown||state.back)moveVec.z+=1;if(keys.a||keys.arrowleft||state.left)moveVec.x-=1;if(keys.d||keys.arrowright||state.right)moveVec.x+=1;
    const moving=moveVec.lengthSq()>0,sprint=keys.shift; if(moving){moveVec.normalize().applyAxisAngle(new THREE.Vector3(0,1,0),yaw);player.position.addScaledVector(moveVec,dt*(sprint?6.1:3.5));}
    player.position.x=THREE.MathUtils.clamp(player.position.x,-26,26);player.position.z=THREE.MathUtils.clamp(player.position.z,-26,26);player.rotation.y=yaw;
