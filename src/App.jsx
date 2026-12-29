@@ -156,7 +156,31 @@ function Arena({onHud,controlsRef,networkRef,remotePlayersRef}){
    if((jumpQueued||state.jump)&&onGround){vy=5.5;onGround=false;jumpQueued=false;state.jump=false;play('jump');}player.position.y+=vy*dt;vy-=14*dt;if(player.position.y<=0){player.position.y=0;vy=0;onGround=true;}
    if(mixer){if(onGround)play(moving?(sprint?(actions.sprint?'sprint':'jog'):(actions.jog?'jog':'walk')):'idle');mixer.update(dt);}
    if(reloading&&now>=reloadUntil){const need=30-ammo,take=Math.min(need,reserve);ammo+=take;reserve-=take;reloading=false;}
-   targets.forEach(t=>{if(!t.alive){if(now>=t.respawn){t.alive=true;t.hp=100;t.root.visible=true;t.root.position.set((Math.random()-.5)*34,0,(Math.random()-.5)*34);t.nextShot=now+1800;}return;}const dx=player.position.x-t.root.position.x,dz=player.position.z-t.root.position.z,dist=Math.hypot(dx,dz);t.root.rotation.y=Math.atan2(dx,dz);if(dist>7){t.root.position.x+=dx/dist*t.speed*dt;t.root.position.z+=dz/dist*t.speed*dt;t.play('jog');}else{t.play('idle');if(now>t.nextShot){health=Math.max(0,health-8);t.nextShot=now+1900+Math.random()*1100;onHudRef?.({score,kills,ammo,reserve,health,reloading});if(health<=0){health=100;player.position.set(0,0,8);}}}t.mixer.update(dt);});
+   targets.forEach(t=>{
+    if(!t.alive){if(now>=t.respawn){t.alive=true;t.hp=100;t.root.visible=true;t.root.position.set((Math.random()-.5)*34,0,(Math.random()-.5)*34);t.nextShot=now+1200;}return;}
+    const dx=player.position.x-t.root.position.x,dz=player.position.z-t.root.position.z,dist=Math.hypot(dx,dz);
+    t.root.rotation.y=Math.atan2(dx,dz);
+    if(dist>11){t.root.position.x+=dx/dist*t.speed*dt;t.root.position.z+=dz/dist*t.speed*dt;t.play('jog');}
+    else{t.play('idle');}
+    // Visible enemy rifle fire: short tracer from the soldier's chest toward the player.
+    if(dist<32&&now>t.nextShot){
+     t.nextShot=now+1250+Math.random()*950;
+     const muzzle=t.root.position.clone().add(new THREE.Vector3(0,1.42,0));
+     const aim=player.position.clone().add(new THREE.Vector3((Math.random()-.5)*1.8,1.15+(Math.random()-.5)*1.2,(Math.random()-.5)*1.8));
+     const tracerGeo=new THREE.BufferGeometry().setFromPoints([muzzle,aim]);
+     const tracer=new THREE.Line(tracerGeo,new THREE.LineBasicMaterial({color:0xffa64d,transparent:true,opacity:.95}));
+     scene.add(tracer);
+     const flash=new THREE.Mesh(new THREE.SphereGeometry(.13,8,8),new THREE.MeshBasicMaterial({color:0xffc36a}));
+     flash.position.copy(muzzle);scene.add(flash);
+     setTimeout(()=>{scene.remove(tracer,flash);tracerGeo.dispose();tracer.material.dispose();flash.geometry.dispose();flash.material.dispose();},115);
+     if(dist<25&&Math.random()<.58){
+      health=Math.max(0,health-7);
+      onHudRef?.({score,kills,ammo,reserve,health,reloading});
+      if(health<=0){health=100;player.position.set(0,0,8);}
+     }
+    }
+    t.mixer.update(dt);
+   });
    if(networkRef?.current?.readyState===1&&now-lastNetworkSend>50){networkRef.current.send(JSON.stringify({type:'state',position:{x:player.position.x,y:player.position.y,z:player.position.z},rotation:yaw}));lastNetworkSend=now;}
    const remoteList=remotePlayersRef?.current||[];const seen=new Set();for(const remote of remoteList){if(!remote?.id)continue;seen.add(remote.id);let avatar=remoteAvatars.get(remote.id);if(!avatar&&soldierTemplate){avatar=soldierTemplate.clone(true);avatar.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;}});scene.add(avatar);remoteAvatars.set(remote.id,avatar);}if(avatar){const p=remote.position||{};avatar.position.set(Number(p.x)||0,Number(p.y)||0,Number(p.z)||0);avatar.rotation.y=Number(remote.rotation)||0;}}for(const [id,avatar] of remoteAvatars){if(!seen.has(id)){scene.remove(avatar);remoteAvatars.delete(id);}}
    const dist=6.1;camOffset.set(Math.sin(yaw)*dist,2.7+pitch*2,Math.cos(yaw)*dist);const desired=player.position.clone().add(camOffset);camera.position.lerp(desired,1-Math.pow(.001,dt));camera.lookAt(player.position.x,player.position.y+1.35,player.position.z);
