@@ -54,20 +54,20 @@ function Arena({onHud,controlsRef,networkRef,remotePlayersRef}){
  useEffect(()=>{
   const el=host.current;if(!el)return;
   let dead=false,raf=0,lastHud=0,score=0,kills=0,ammo=30,reserve=120,health=100,reloading=false,reloadUntil=0;
-  const scene=new THREE.Scene();scene.background=new THREE.Color('#aeb9bd');scene.fog=new THREE.FogExp2('#b5b6ae',.0032);
+  const scene=new THREE.Scene();scene.background=new THREE.Color('#8c9698');scene.fog=new THREE.FogExp2('#96958a',.0042);
   const camera=new THREE.PerspectiveCamera(64,el.clientWidth/Math.max(1,el.clientHeight),.1,320);
   const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));renderer.setSize(el.clientWidth,el.clientHeight);
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.18;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.92;
   renderer.useLegacyLights=false;
   el.appendChild(renderer.domElement);
-  scene.add(new THREE.HemisphereLight(0xdce8ed,0x514638,1.05));
-  const fill=new THREE.DirectionalLight(0xd7e4ee,.55);fill.position.set(24,18,-20);scene.add(fill);
-  const sun=new THREE.DirectionalLight(0xffe2bd,3.15);sun.position.set(-34,58,31);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-62;sun.shadow.camera.right=62;sun.shadow.camera.top=62;sun.shadow.camera.bottom=-62;sun.shadow.bias=-.00018;sun.shadow.normalBias=.025;scene.add(sun);
+  scene.add(new THREE.HemisphereLight(0xc8d0d2,0x302b24,.62));
+  const fill=new THREE.DirectionalLight(0xb8c3c8,.28);fill.position.set(24,18,-20);scene.add(fill);
+  const sun=new THREE.DirectionalLight(0xffdfb0,2.15);sun.position.set(-34,58,31);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-62;sun.shadow.camera.right=62;sun.shadow.camera.top=62;sun.shadow.camera.bottom=-62;sun.shadow.bias=-.00018;sun.shadow.normalBias=.025;scene.add(sun);
   let envTarget=null;
   new RGBELoader().load('/hdri/desert_hdri.hdr',hdr=>{if(dead){hdr.dispose();return;}hdr.mapping=THREE.EquirectangularReflectionMapping;envTarget=new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr);scene.environment=envTarget.texture;scene.background=hdr;},undefined,()=>{});
   const tex=(url,repeat=12,srgb=false)=>{const t=new THREE.TextureLoader().load(url,undefined,undefined,()=>{});t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(repeat,repeat);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t;};
-  const groundMat=new THREE.MeshStandardMaterial({map:tex('/textures/sand_color.jpg',24,true),normalMap:tex('/textures/sand_normal.jpg',24),roughnessMap:tex('/textures/sand_roughness.jpg',24),roughness:1});
+  const groundMat=new THREE.MeshStandardMaterial({map:tex('/textures/sand_color.jpg',13,true),normalMap:tex('/textures/sand_normal.jpg',13),roughnessMap:tex('/textures/sand_roughness.jpg',13),roughness:1,metalness:0});
   // Broad sculpted terrain: flat playable centre, gently rising uneven perimeter.
   const terrainGeometry=new THREE.PlaneGeometry(160,160,128,128);
   const terrainPos=terrainGeometry.attributes.position;
@@ -80,7 +80,7 @@ function Arena({onHud,controlsRef,networkRef,remotePlayersRef}){
   }
   terrainPos.needsUpdate=true;terrainGeometry.computeVertexNormals();terrainGeometry.computeBoundingSphere();
   const ground=new THREE.Mesh(terrainGeometry,groundMat);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
-  const asphalt=new THREE.Mesh(new THREE.MeshStandardMaterial({map:tex('/textures/ground_color.jpg',10,true),normalMap:tex('/textures/ground_normal.jpg',10),roughnessMap:tex('/textures/ground_roughness.jpg',10),roughness:.95}),new THREE.PlaneGeometry(58,58));asphalt.rotation.x=-Math.PI/2;asphalt.position.y=-.055;asphalt.receiveShadow=true;scene.add(asphalt);
+  const asphalt=new THREE.Mesh(new THREE.MeshStandardMaterial({map:tex('/textures/ground_color.jpg',6,true),normalMap:tex('/textures/ground_normal.jpg',6),roughnessMap:tex('/textures/ground_roughness.jpg',6),roughness:1,metalness:0}),new THREE.PlaneGeometry(58,58));asphalt.rotation.x=-Math.PI/2;asphalt.position.y=-.055;asphalt.receiveShadow=true;scene.add(asphalt);
   const mat=(color,roughness=.8,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
   const concrete=mat('#777b78'),dark=mat('#30383a'),yellow=mat('#c49a4d'),olive=mat('#555c4b');
   function block(x,y,z,w,h,d,m,rot=0){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.y=rot;o.castShadow=true;o.receiveShadow=true;scene.add(o);return o;}
